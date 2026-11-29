@@ -36,6 +36,7 @@ Before applying the resources, verify that:
 
 - You have access to the OpenShift project where the pipeline will run.
 - Tekton Pipelines and Tekton Triggers are installed.
+- The `git-clone` Task exists in the `openshift-pipelines` namespace. OpenShift Pipelines installs it, and the pipeline loads it with the cluster resolver.
 - The `pipeline` ServiceAccount has the permissions required by the EventListener and pipeline tasks.
 - The `customers-test-db` Secret exists and contains the required database connection value.
 - The database resources required by the application are available.

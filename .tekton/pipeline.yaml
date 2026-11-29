@@ -4,8 +4,8 @@ metadata:
   name: customers-pipeline
 spec:
   description: >-
-    Clone the Customers repository, run lint and unit tests
-    in parallel, build and push an image, then deploy it.
+    Clone the Customers repository into the shared workspace.
+    Later tasks lint, test, build, deploy and run BDD on that code.
 
   params:
     - name: repo-url
@@ -34,71 +34,19 @@ spec:
   tasks:
     - name: clone
       taskRef:
-        name: customers-clone
+        resolver: cluster
+        params:
+          - name: kind
+            value: task
+          - name: name
+            value: git-clone
+          - name: namespace
+            value: openshift-pipelines
       params:
-        - name: repo-url
+        - name: URL
           value: $(params.repo-url)
-        - name: revision
+        - name: REVISION
           value: $(params.revision)
       workspaces:
-        - name: source
-          workspace: shared-workspace
-
-    - name: lint
-      runAfter:
-        - clone
-      taskRef:
-        name: customers-lint
-      workspaces:
-        - name: source
-          workspace: shared-workspace
-
-    - name: test
-      runAfter:
-        - clone
-      taskRef:
-        name: customers-test
-      workspaces:
-        - name: source
-          workspace: shared-workspace
-
-    - name: build
-      runAfter:
-        - lint
-        - test
-      taskRef:
-        name: customers-build
-      params:
-        - name: image
-          value: $(params.image)
-      workspaces:
-        - name: source
-          workspace: shared-workspace
-
-    - name: deploy
-      runAfter:
-        - build
-      taskRef:
-        name: customers-deploy
-      params:
-        - name: image
-          value: $(params.image)
-        - name: deployment-name
-          value: $(params.deployment-name)
-        - name: container-name
-          value: $(params.container-name)
-      workspaces:
-        - name: source
-          workspace: shared-workspace
-
-    - name: bdd
-      runAfter:
-        - deploy
-      taskRef:
-        name: customers-bdd
-      params:
-        - name: base-url
-          value: $(tasks.deploy.results.base-url)
-      workspaces:
-        - name: source
+        - name: output
           workspace: shared-workspace

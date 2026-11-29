@@ -38,7 +38,7 @@ Before applying the resources, verify that:
 - Tekton Pipelines and Tekton Triggers are installed.
 - The `git-clone` Task exists in the `openshift-pipelines` namespace. OpenShift Pipelines installs it, and the pipeline loads it with the cluster resolver.
 - The `pipeline` ServiceAccount has the permissions required by the EventListener and pipeline tasks.
-- The `customers-test-db` Secret exists and contains the required database connection value.
+- The cluster can pull `docker.io/library/postgres:15-alpine`. The test task runs it as a sidecar database for each run.
 - The database resources required by the application are available.
 - The cluster has an accessible OpenShift image registry.
 - The pipeline's required storage and build permissions are configured.
@@ -190,7 +190,7 @@ Inspect the PipelineRun status and logs to determine whether execution succeeded
 | GitHub reports a failed delivery | Open **Settings → Webhooks → Recent Deliveries** and inspect the response and delivery details. |
 | EventListener Route returns 404 | Check the Route, EventListener Service, and EventListener pods. |
 | PipelineRun starts but cloning fails | Verify the repository URL and ensure the requested commit SHA exists in the remote repository. |
-| PipelineRun fails during testing | Check the database resources and the `customers-test-db` Secret. |
+| PipelineRun fails during testing | Check the `step-test` log of the test TaskRun. If PostgreSQL did not start, check the `sidecar-postgres` container. |
 | PipelineRun fails during image building | Check Buildah permissions and image registry access. |
 | PipelineRun fails during deployment | Check the deployment resources, OpenShift permissions, and image availability. |
 

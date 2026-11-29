@@ -64,3 +64,39 @@ spec:
           --cov=service \
           --cov-fail-under=95 \
           --disable-warnings
+
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: customers-lint
+spec:
+  description: >-
+    Lint the code with flake8 and pylint, the same way CI does.
+    Fail on syntax errors, undefined names, or style problems.
+  workspaces:
+    - name: source
+  steps:
+    - name: lint
+      image: docker.io/library/python:3.12-slim
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: HOME
+          value: /tmp
+      script: |
+        #!/bin/sh
+        set -eu
+
+        python -m venv /tmp/lint-venv
+        . /tmp/lint-venv/bin/activate
+
+        pip install pipenv
+        pipenv requirements --dev > /tmp/lint-requirements.txt
+        pip install -r /tmp/lint-requirements.txt
+
+        # stop the build if there are Python syntax errors or undefined names
+        flake8 service tests --count --select=E9,F63,F7,F82 --show-source --statistics
+        # test for complexity. The GitHub editor is 127 chars wide
+        flake8 service tests --count --max-complexity=10 --max-line-length=127 --statistics
+        # Run pylint to catch other PEP8 errors
+        pylint service tests --max-line-length=127

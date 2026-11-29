@@ -1,3 +1,66 @@
 # Custom Tekton tasks for the Customers pipeline.
 # The clone task comes from OpenShift Pipelines (git-clone in openshift-pipelines).
 # The lint, test, build, deploy and BDD stories add their tasks to this file.
+
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: customers-test
+spec:
+  description: >-
+    Run the unit tests with coverage against a throwaway PostgreSQL
+    sidecar, the same way CI does. Fail if a test fails or coverage
+    is below 95%.
+  workspaces:
+    - name: source
+  sidecars:
+    - name: postgres
+      image: docker.io/library/postgres:15-alpine
+      env:
+        - name: POSTGRES_HOST_AUTH_METHOD
+          value: trust
+  steps:
+    - name: test
+      image: docker.io/library/python:3.12-slim
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: HOME
+          value: /tmp
+        - name: RETRY_COUNT
+          value: "1"
+        - name: DATABASE_URI
+          value: postgresql+psycopg://postgres@localhost:5432/postgres
+        - name: COVERAGE_FILE
+          value: /tmp/.coverage
+      script: |
+        #!/bin/sh
+        set -eu
+
+        python -m venv /tmp/test-venv
+        . /tmp/test-venv/bin/activate
+
+        pip install pipenv
+        pipenv requirements --dev > /tmp/test-requirements.txt
+        pip install -r /tmp/test-requirements.txt
+
+        python - <<'EOF'
+        import socket
+        import time
+
+        for _ in range(60):
+            try:
+                socket.create_connection(("localhost", 5432), timeout=2).close()
+                break
+            except OSError:
+                time.sleep(2)
+        else:
+            raise SystemExit("PostgreSQL sidecar did not start")
+        EOF
+
+        pytest \
+          -p no:cacheprovider \
+          --pspec \
+          --cov=service \
+          --cov-fail-under=95 \
+          --disable-warnings

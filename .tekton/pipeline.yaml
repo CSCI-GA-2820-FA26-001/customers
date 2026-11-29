@@ -50,3 +50,12 @@ spec:
       workspaces:
         - name: output
           workspace: shared-workspace
+
+    - name: test
+      runAfter:
+        - clone
+      taskRef:
+        name: customers-test
+      workspaces:
+        - name: source
+          workspace: shared-workspace

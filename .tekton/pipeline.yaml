@@ -51,6 +51,15 @@ spec:
         - name: output
           workspace: shared-workspace
 
+    - name: lint
+      runAfter:
+        - clone
+      taskRef:
+        name: customers-lint
+      workspaces:
+        - name: source
+          workspace: shared-workspace
+
     - name: test
       runAfter:
         - clone

@@ -177,3 +177,45 @@ spec:
         printf '%s' "$BASE_URL" > "$(results.base-url.path)"
 
         echo "Deployment verified successfully."
+
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: customers-bdd
+spec:
+  description: >-
+    Run Behave acceptance tests against the deployed Customers
+    service and fail the pipeline if any scenario fails.
+  params:
+    - name: base-url
+      type: string
+      description: URL of the deployed Customers service.
+  workspaces:
+    - name: source
+  steps:
+    - name: behave
+      image: quay.io/rofrano/pipeline-selenium:latest
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: HOME
+          value: /tmp
+        - name: BASE_URL
+          value: $(params.base-url)
+      script: |
+        #!/bin/sh
+        set -eu
+
+        echo "Running BDD tests against $BASE_URL"
+
+        python -m venv /tmp/bdd-venv
+        . /tmp/bdd-venv/bin/activate
+
+        pip install pipenv
+        pipenv requirements --dev > /tmp/bdd-requirements.txt
+        pip install -r /tmp/bdd-requirements.txt
+
+        export CHROME_BINARY="$(command -v google-chrome || command -v chromium || command -v chromium-browser)"
+        export CHROMEDRIVER_PATH="$(command -v chromedriver)"
+
+        behave

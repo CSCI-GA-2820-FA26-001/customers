@@ -86,3 +86,19 @@ spec:
       workspaces:
         - name: source
           workspace: shared-workspace
+
+    - name: deploy
+      runAfter:
+        - build
+      taskRef:
+        name: customers-deploy
+      params:
+        - name: image
+          value: $(params.image)
+        - name: deployment-name
+          value: $(params.deployment-name)
+        - name: container-name
+          value: $(params.container-name)
+      workspaces:
+        - name: source
+          workspace: shared-workspace

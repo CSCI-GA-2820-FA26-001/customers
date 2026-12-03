@@ -100,3 +100,80 @@ spec:
         flake8 service tests --count --max-complexity=10 --max-line-length=127 --statistics
         # Run pylint to catch other PEP8 errors
         pylint service tests --max-line-length=127
+
+---
+apiVersion: tekton.dev/v1
+kind: Task
+metadata:
+  name: customers-deploy
+spec:
+  description: >-
+    Deploy the newly built Customers image to OpenShift,
+    wait for the rollout, and verify the application
+    through its Route.
+  params:
+    - name: image
+      type: string
+    - name: deployment-name
+      type: string
+    - name: container-name
+      type: string
+  results:
+    - name: base-url
+      description: Public URL of the deployed Customers service.
+  workspaces:
+    - name: source
+  steps:
+    - name: deploy
+      image: quay.io/openshift/origin-cli:latest
+      workingDir: $(workspaces.source.path)
+      env:
+        - name: HOME
+          value: /tmp
+        - name: IMAGE
+          value: $(params.image)
+        - name: DEPLOYMENT_NAME
+          value: $(params.deployment-name)
+        - name: CONTAINER_NAME
+          value: $(params.container-name)
+      script: |
+        #!/bin/sh
+        set -eu
+
+        test -f k8s/service.yaml
+        test -f k8s/deployment.yaml
+        test -f k8s/route.yaml
+
+        oc apply -f k8s/service.yaml
+
+        oc set image \
+          --local \
+          -f k8s/deployment.yaml \
+          "$CONTAINER_NAME=$IMAGE" \
+          -o yaml > /tmp/customers-deployment.yaml
+
+        oc apply -f /tmp/customers-deployment.yaml
+
+        oc rollout status \
+          "deployment/$DEPLOYMENT_NAME" \
+          --timeout=180s
+
+        oc apply -f k8s/route.yaml
+
+        ROUTE_HOST=$(oc get route customers -o jsonpath='{.spec.host}')
+        test -n "$ROUTE_HOST"
+
+        BASE_URL="https://$ROUTE_HOST"
+
+        echo "Verifying Customers service at $BASE_URL"
+
+        curl --fail --silent --show-error \
+          --retry 10 \
+          --retry-delay 3 \
+          --retry-all-errors \
+          --max-time 10 \
+          "$BASE_URL/health"
+
+        printf '%s' "$BASE_URL" > "$(results.base-url.path)"
+
+        echo "Deployment verified successfully."

@@ -138,6 +138,71 @@ settings and still accepts logins without a password. The service still connects
 To require the password on an existing k3d cluster, delete the `postgres-data-customers-db-0`
 PVC and deploy again. This deletes the local customer data.
 
+## Tekton CD Pipeline
+
+The `customers-pipeline` runs on OpenShift Pipelines. Every run clones the
+repository and then runs these tasks:
+
+1. `clone` - clone the repository into the shared workspace (`git-clone`).
+2. `lint` and `test` - run in parallel: flake8 and pylint, and pytest with the 95%
+   coverage threshold.
+3. `build` - build the container image with Buildah and push it to the registry.
+4. `deploy` - apply the `k8s/` manifests, wait for the rollout, and check `/health`
+   through the OpenShift Route.
+5. `bdd` - run the behave suite against the deployed Route.
+
+The tasks are defined in `.tekton/tasks.yaml` and the pipeline in `.tekton/pipeline.yaml`.
+The GitHub webhook trigger in `.tekton/events/` is configured separately.
+
+### Prerequisites
+
+- An OpenShift project with OpenShift Pipelines installed.
+- The `git-clone` and `buildah` cluster tasks in the `openshift-pipelines` namespace.
+- The application database from `k8s/postgres/`. The pipeline deploys only the service,
+  not the database.
+- The `pipeline` ServiceAccount. OpenShift Pipelines grants it the `pipelines-scc` SCC,
+  and Buildah runs with the `vfs` storage driver, so no extra privileges are needed.
+- The test task starts its own `postgres:15-alpine` sidecar, so it needs no test-database
+  Secret.
+
+### Apply the resources
+
+```bash
+kubectl apply -f .tekton/workspace.yaml
+kubectl apply -f .tekton/tasks.yaml
+kubectl apply -f .tekton/pipeline.yaml
+```
+
+### Start the pipeline manually
+
+Set the image to your project's internal registry, then create the PipelineRun:
+
+```bash
+sed "s/IMAGE_NAMESPACE/$(oc project -q)/" .tekton/pipelinerun.yaml | oc create -f -
+```
+
+Or with the Tekton CLI:
+
+```bash
+tkn pipeline start customers-pipeline \
+  --param image=image-registry.openshift-image-registry.svc:5000/$(oc project -q)/customers:latest \
+  --param deployment-name=customers \
+  --param container-name=customers \
+  --workspace name=shared-workspace,claimName=pipeline-pvc
+```
+
+### Verify
+
+```bash
+tkn pipelinerun logs --last
+ROUTE=https://$(oc get route customers -o jsonpath='{.spec.host}')
+curl -fsS "$ROUTE/health"
+```
+
+A successful run reports every task as `Succeeded`. The `lint` and `test` tasks start at
+the same time because both run after `clone`, and the `bdd` task runs the behave suite
+against the Route.
+
 ## Customer Fields
 
 | Field | Type | Description |

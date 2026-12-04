@@ -1,0 +1,26 @@
+# Manual PipelineRun for the Customers CD pipeline.
+#
+# The image must live in a registry the pipeline can push to. On OpenShift the
+# simplest choice is the internal registry for your project, so replace
+# IMAGE_NAMESPACE with your project name before applying, for example:
+#
+#   sed "s/IMAGE_NAMESPACE/$(oc project -q)/" .tekton/pipelinerun.yaml | oc create -f -
+#
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: customers-pipeline-
+spec:
+  pipelineRef:
+    name: customers-pipeline
+  params:
+    - name: image
+      value: image-registry.openshift-image-registry.svc:5000/IMAGE_NAMESPACE/customers:latest
+    - name: deployment-name
+      value: customers
+    - name: container-name
+      value: customers
+  workspaces:
+    - name: shared-workspace
+      persistentVolumeClaim:
+        claimName: pipeline-pvc

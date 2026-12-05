@@ -1,11 +1,9 @@
 # Manual PipelineRun for the Customers CD pipeline.
 #
-# The image must live in a registry the pipeline can push to. On OpenShift the
-# simplest choice is the internal registry for your project, so replace
-# IMAGE_NAMESPACE with your project name before applying, for example:
-#
-#   sed "s/IMAGE_NAMESPACE/$(oc project -q)/" .tekton/pipelinerun.yaml | oc create -f -
-#
+# The image tag is the PipelineRun name, which is unique on every run
+# (generateName adds a random suffix) and the namespace is filled in by Tekton.
+# This way each run pushes and deploys a new image instead of reusing an old
+# ":latest" tag, so the deploy task always rolls out the freshly built code.
 apiVersion: tekton.dev/v1
 kind: PipelineRun
 metadata:
@@ -15,7 +13,7 @@ spec:
     name: customers-pipeline
   params:
     - name: image
-      value: image-registry.openshift-image-registry.svc:5000/IMAGE_NAMESPACE/customers:latest
+      value: image-registry.openshift-image-registry.svc:5000/$(context.pipelineRun.namespace)/customers:$(context.pipelineRun.name)
     - name: deployment-name
       value: customers
     - name: container-name

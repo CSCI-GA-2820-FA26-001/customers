@@ -142,14 +142,15 @@ PVC and deploy again. This deletes the local customer data.
 
 `customers-pipeline` runs on OpenShift Pipelines: it clones the repo, runs lint and
 test in parallel, builds the image, deploys the service, and runs the BDD tests.
+Each run gets a unique image tag (the PipelineRun name), so a re-run always deploys
+the new code.
 
 ```bash
 kubectl apply -f .tekton/workspace.yaml
 kubectl apply -f .tekton/tasks.yaml
 kubectl apply -f .tekton/pipeline.yaml
 
-# start a run (uses your project's internal registry)
-sed "s/IMAGE_NAMESPACE/$(oc project -q)/" .tekton/pipelinerun.yaml | oc create -f -
+oc create -f .tekton/pipelinerun.yaml
 
 tkn pipelinerun logs --last
 ```

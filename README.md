@@ -138,6 +138,26 @@ settings and still accepts logins without a password. The service still connects
 To require the password on an existing k3d cluster, delete the `postgres-data-customers-db-0`
 PVC and deploy again. This deletes the local customer data.
 
+## Tekton CD Pipeline
+
+`customers-pipeline` runs on OpenShift Pipelines: it clones the repo, runs lint and
+test in parallel, builds the image, deploys the service, and runs the BDD tests.
+Each run gets a unique image tag (the PipelineRun name), so a re-run always deploys
+the new code.
+
+```bash
+kubectl apply -f .tekton/workspace.yaml
+kubectl apply -f .tekton/tasks.yaml
+kubectl apply -f .tekton/pipeline.yaml
+
+oc create -f .tekton/pipelinerun.yaml
+
+tkn pipelinerun logs --last
+```
+
+Deploy the database from `k8s/postgres/` first. The webhook trigger in `.tekton/events/`
+is configured separately.
+
 ## Customer Fields
 
 | Field | Type | Description |

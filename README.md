@@ -155,8 +155,55 @@ oc create -f .tekton/pipelinerun.yaml
 tkn pipelinerun logs --last
 ```
 
-Deploy the database from `k8s/postgres/` first. The webhook trigger in `.tekton/events/`
-is configured separately.
+Deploy the database from `k8s/postgres/` first.
+
+## GitHub Webhook (automatic CD)
+
+The resources in `.tekton/events/` turn the pipeline into a CD trigger: a push to
+`master` starts a PipelineRun automatically, so merging a PR deploys the new code.
+The EventListener verifies GitHub's HMAC-SHA256 signature and only accepts pushes to
+`refs/heads/master`.
+
+Apply the webhook resources:
+
+```bash
+kubectl apply -R -f .tekton/
+```
+
+Create the shared webhook secret. The value must not be committed to Git:
+
+```bash
+WEBHOOK_TOKEN="$(openssl rand -hex 20)"
+
+kubectl create secret generic github-webhook-secret \
+  --from-literal=secretToken="${WEBHOOK_TOKEN}" \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Get the EventListener URL:
+
+```bash
+oc get route customers-listener -o jsonpath='{.spec.host}{"\n"}'
+```
+
+In GitHub, open **Settings → Webhooks → Add webhook** and set:
+
+| Setting | Value |
+| --- | --- |
+| Payload URL | `https://<route-host>` |
+| Content type | `application/json` |
+| Secret | the `WEBHOOK_TOKEN` from above |
+| SSL verification | Enable |
+| Events | Just the push event |
+
+Then merge a PR into `master` and confirm a new run was created:
+
+```bash
+tkn pipelinerun list
+```
+
+See `.tekton/events/README.md` for the full walkthrough, the local test script, and
+troubleshooting.
 
 ## Customer Fields
 

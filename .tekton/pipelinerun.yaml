@@ -1,0 +1,24 @@
+# Manual PipelineRun for the Customers CD pipeline.
+#
+# The image tag is the PipelineRun name, which is unique on every run
+# (generateName adds a random suffix) and the namespace is filled in by Tekton.
+# This way each run pushes and deploys a new image instead of reusing an old
+# ":latest" tag, so the deploy task always rolls out the freshly built code.
+apiVersion: tekton.dev/v1
+kind: PipelineRun
+metadata:
+  generateName: customers-pipeline-
+spec:
+  pipelineRef:
+    name: customers-pipeline
+  params:
+    - name: image
+      value: image-registry.openshift-image-registry.svc:5000/$(context.pipelineRun.namespace)/customers:$(context.pipelineRun.name)
+    - name: deployment-name
+      value: customers
+    - name: container-name
+      value: customers
+  workspaces:
+    - name: shared-workspace
+      persistentVolumeClaim:
+        claimName: pipeline-pvc

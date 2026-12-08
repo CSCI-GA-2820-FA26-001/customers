@@ -37,7 +37,7 @@ from flask import abort, current_app as app, jsonify, render_template, request
 from flask_restx import Api, Resource, fields, inputs, reqparse
 
 from service.common import status
-from service.models import Customer
+from service.models import Customer, db
 
 
 ######################################################################
@@ -135,7 +135,7 @@ customer_args.add_argument(
     type=inputs.boolean,
     location="args",
     required=False,
-    help="List customers by active status",
+    help="active must be true or false",
 )
 
 
@@ -165,7 +165,10 @@ class CustomerResource(Resource):
         app.logger.info("Request to read customer with ID %s", customer_id)
         customer = Customer.find(customer_id)
         if customer is None:
-            return {"error": "Customer not found"}, status.HTTP_404_NOT_FOUND
+            abort(
+                status.HTTP_404_NOT_FOUND,
+                f"Customer with id '{customer_id}' was not found.",
+            )
 
         return customer.serialize(), status.HTTP_200_OK
 
@@ -175,6 +178,7 @@ class CustomerResource(Resource):
     @api.doc("update_customer")
     @api.response(404, "Customer not found")
     @api.response(400, "The posted Customer data was not valid")
+    @api.response(409, "Another customer already uses the email address")
     @api.response(415, "The request content type must be application/json")
     @api.expect(create_model)
     @api.marshal_with(customer_model)
@@ -192,6 +196,7 @@ class CustomerResource(Resource):
             )
 
         customer.deserialize(data)
+        check_email_available(customer.email, customer.id)
         customer.update()
 
         app.logger.info("Customer with id [%s] updated.", customer.id)
@@ -231,18 +236,13 @@ class CustomerCollection(Resource):
     @api.expect(customer_args)
     @api.marshal_list_with(customer_model)
     def get(self):
-        """Returns all of the Customers, optionally filtered by one attribute"""
+        """Returns all of the Customers, filtered by every query parameter given"""
         app.logger.info("Request to list all Customers")
         args = customer_args.parse_args()
 
-        if args["first_name"] is not None:
-            customers = Customer.find_by_first_name(args["first_name"])
-        elif args["last_name"] is not None:
-            customers = Customer.find_by_last_name(args["last_name"])
-        elif args["email"] is not None:
-            customers = Customer.find_by_email(args["email"])
-        elif args["active"] is not None:
-            customers = Customer.find_by_active(args["active"])
+        filters = {name: value for name, value in args.items() if value is not None}
+        if filters:
+            customers = Customer.find_by_attributes(filters)
         else:
             customers = Customer.all()
 
@@ -255,6 +255,7 @@ class CustomerCollection(Resource):
     # ------------------------------------------------------------------
     @api.doc("create_customer")
     @api.response(400, "The posted data was not valid")
+    @api.response(409, "Another customer already uses the email address")
     @api.response(415, "The request content type must be application/json")
     @api.expect(create_model)
     @api.marshal_with(customer_model, code=status.HTTP_201_CREATED)
@@ -264,6 +265,7 @@ class CustomerCollection(Resource):
 
         customer = Customer()
         customer.deserialize(get_json_body())
+        check_email_available(customer.email)
         customer.create()
 
         location_url = api.url_for(
@@ -319,6 +321,16 @@ def get_json_body():
         return request.get_json()
     except RecursionError:
         abort(status.HTTP_400_BAD_REQUEST, "Request body is nested too deeply")
+
+
+def check_email_available(email, customer_id=None):
+    """Aborts with 409 Conflict if another customer already uses the email"""
+    if Customer.email_taken(email, customer_id):
+        db.session.rollback()  # drop changes already made to the customer
+        abort(
+            status.HTTP_409_CONFLICT,
+            f"A customer with email '{email}' already exists.",
+        )
 
 
 def set_active(customer_id, active):

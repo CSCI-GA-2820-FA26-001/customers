@@ -361,3 +361,121 @@ class TestCustomer(TestCase):
 
         self.assertEqual(len(customers), 1)
         self.assertFalse(customers[0].active)
+
+    ######################################################################
+    #  I N P U T   V A L I D A T I O N
+    ######################################################################
+
+    def _valid_data(self, **changes):
+        """Returns valid customer data with the given changes applied"""
+        data = {
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "email": "ada@example.com",
+            "address": "12 Main St",
+            "active": True,
+        }
+        data.update(changes)
+        return data
+
+    def test_deserialize_rejects_invalid_emails(self):
+        """It should reject email addresses that are not well formed"""
+        invalid = (
+            "acme..gmail.com",
+            "acme@..gmail.com",
+            "acme@gmail..com",
+            "a..b@nyu.edu",
+            "a@b",
+            "@nyu.edu",
+            "a@",
+            "a b@nyu.edu",
+            "a@@nyu.edu",
+            ".a@nyu.edu",
+            "a.@nyu.edu",
+            "a@-nyu.edu",
+            "a@nyu-.edu",
+            "a@nyu.edu.",
+            "a@nyu.c",
+            "<script>@x.com",
+            "abc",
+            "ada@exa mple.com",
+        )
+        for email in invalid:
+            with self.subTest(email=email):
+                with self.assertRaises(DataValidationError) as context:
+                    Customer().deserialize(self._valid_data(email=email))
+                self.assertIn("email", str(context.exception))
+
+    def test_deserialize_accepts_valid_emails(self):
+        """It should accept well formed email addresses"""
+        valid = (
+            "ada@example.com",
+            "ada.lovelace@example.co.uk",
+            "ada+test@sub-domain.example.org",
+            "a_b-c@nyu.edu",
+        )
+        for email in valid:
+            with self.subTest(email=email):
+                customer = Customer().deserialize(self._valid_data(email=email))
+                self.assertEqual(customer.email, email)
+
+    def test_deserialize_trims_and_lowercases(self):
+        """It should trim text fields and store the email in lowercase"""
+        customer = Customer().deserialize(
+            self._valid_data(
+                first_name="  Ada ",
+                last_name=" Lovelace  ",
+                email="  ADA@Example.COM ",
+                address="  12 Main St  ",
+            )
+        )
+        self.assertEqual(customer.first_name, "Ada")
+        self.assertEqual(customer.last_name, "Lovelace")
+        self.assertEqual(customer.email, "ada@example.com")
+        self.assertEqual(customer.address, "12 Main St")
+
+    def test_deserialize_blank_address_is_none(self):
+        """It should store a blank address as no address"""
+        for address in ("", "   "):
+            with self.subTest(address=address):
+                customer = Customer().deserialize(self._valid_data(address=address))
+                self.assertIsNone(customer.address)
+
+    def test_deserialize_non_string_message(self):
+        """It should say a field must be a string when it has the wrong type"""
+        for field in ("first_name", "last_name", "email"):
+            with self.subTest(field=field):
+                with self.assertRaises(DataValidationError) as context:
+                    Customer().deserialize(self._valid_data(**{field: 5}))
+                self.assertIn(f"{field} must be a string", str(context.exception))
+
+    def test_deserialize_too_long(self):
+        """It should reject values longer than the database can store"""
+        cases = {
+            "first_name": "x" * 65,
+            "last_name": "x" * 65,
+            "address": "x" * 257,
+            "email": "a" * 250 + "@x.com",
+        }
+        for field, value in cases.items():
+            with self.subTest(field=field):
+                with self.assertRaises(DataValidationError) as context:
+                    Customer().deserialize(self._valid_data(**{field: value}))
+                self.assertIn(field, str(context.exception))
+
+    def test_deserialize_invalid_data_keeps_customer(self):
+        """It should not change the customer when the new data is invalid"""
+        customer = Customer().deserialize(self._valid_data())
+        with self.assertRaises(DataValidationError):
+            customer.deserialize(self._valid_data(first_name="Grace", email="bad"))
+        self.assertEqual(customer.first_name, "Ada")
+        self.assertEqual(customer.email, "ada@example.com")
+
+    def test_email_taken(self):
+        """It should report whether another customer uses an email"""
+        customer = CustomerFactory(email="ada@example.com")
+        customer.create()
+
+        self.assertTrue(Customer.email_taken("ADA@example.com"))
+        self.assertFalse(Customer.email_taken("ada@example.com", customer.id))
+        self.assertFalse(Customer.email_taken("grace@example.com"))

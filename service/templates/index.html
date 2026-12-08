@@ -823,7 +823,8 @@
           return;
         }
 
-        const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        const emailPattern =
+          /^[A-Za-z0-9!#$%&'*+\/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+\/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/;
         if (!emailPattern.test(payload.email)) {
           setFormStatus("Please enter a valid email address.", "error");
           return;
@@ -839,7 +840,9 @@
             }
           );
           if (!response.ok) {
-            throw new Error("Request failed with status " + response.status);
+            const error = new Error("Request failed with status " + response.status);
+            error.status = response.status;
+            throw error;
           }
           resetForm();
           setFormStatus(
@@ -848,6 +851,13 @@
           );
           await loadCustomers(true);
         } catch (err) {
+          if (err.status === 409) {
+            setFormStatus(
+              "A customer with this email address already exists.",
+              "error"
+            );
+            return;
+          }
           setFormStatus(
             isEditing
               ? "Unable to update the customer. Please try again."

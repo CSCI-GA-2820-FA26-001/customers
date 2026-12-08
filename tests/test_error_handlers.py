@@ -164,7 +164,7 @@ class TestErrorHandlers(TestCase):
 
     def test_update_customer_id_out_of_range(self):
         """It should return a JSON 400 when updating an id that is out of range"""
-        payload = {"first_name": "Ada", "last_name": "Lovelace", "email": "a@b.c"}
+        payload = {"first_name": "Ada", "last_name": "Lovelace", "email": "a@b.co"}
         response = self.client.put(f"{BASE_URL}/{HUGE_ID}", json=payload)
         self.assert_error(response, status.HTTP_400_BAD_REQUEST, "Bad Request")
 
@@ -200,7 +200,7 @@ class TestErrorHandlers(TestCase):
 
     def test_deeply_nested_json(self):
         """It should return a JSON 400 for a body nested too deeply to parse"""
-        customer = Customer(first_name="Ada", last_name="Lovelace", email="a@b.c")
+        customer = Customer(first_name="Ada", last_name="Lovelace", email="a@b.co")
         customer.create()
         body = "[" * 100000
         for method, url in (
@@ -215,7 +215,7 @@ class TestErrorHandlers(TestCase):
 
     def test_database_errors_hide_details(self):
         """It should not expose SQL or driver details when the database rejects data"""
-        customer = Customer(first_name="Ada", last_name="Lovelace", email="a@b.c")
+        customer = Customer(first_name="Ada", last_name="Lovelace", email="a@b.co")
         customer.create()
         rejected = (
             "a\u0000b",  # a NUL character cannot be stored in a text column
@@ -223,7 +223,7 @@ class TestErrorHandlers(TestCase):
         )
         for first_name in rejected:
             payload = json.dumps(
-                {"first_name": first_name, "last_name": "L", "email": "a@b.c"}
+                {"first_name": first_name, "last_name": "L", "email": "c@b.co"}
             )
             for method, url in (
                 ("post", BASE_URL),
@@ -242,7 +242,7 @@ class TestErrorHandlers(TestCase):
 
     def test_database_error_on_delete_hides_details(self):
         """It should report a failed delete without database details"""
-        customer = Customer(first_name="Ada", last_name="Lovelace", email="a@b.c")
+        customer = Customer(first_name="Ada", last_name="Lovelace", email="a@b.co")
         customer.create()
         with patch.object(
             db.session, "commit", side_effect=RuntimeError("SQL: DELETE FROM customer")

@@ -5,8 +5,10 @@ All models are stored in this module.
 """
 
 import logging
+import re
 
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy import func
 
 logger = logging.getLogger("flask.app")
 
@@ -16,6 +18,37 @@ db = SQLAlchemy()
 
 class DataValidationError(Exception):
     """Used for data validation errors when deserializing."""
+
+
+# A dot-atom local part, then domain labels that start and end with a letter
+# or digit, then a top-level domain of at least two letters
+EMAIL_PATTERN = re.compile(
+    r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+    r"@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}"
+)
+
+# The longest value each text column accepts
+MAX_LENGTHS = {"first_name": 64, "last_name": 64, "email": 254, "address": 256}
+
+
+def required_text(data, field_name):
+    """Returns a required text field without surrounding whitespace"""
+    value = data[field_name]
+    if not isinstance(value, str):
+        raise DataValidationError(f"Invalid customer: {field_name} must be a string")
+    value = value.strip()
+    if not value:
+        raise DataValidationError(f"Invalid customer: {field_name} is required")
+    return value
+
+
+def check_lengths(values):
+    """Rejects text values that are longer than their database columns"""
+    for field_name, limit in MAX_LENGTHS.items():
+        if values[field_name] is not None and len(values[field_name]) > limit:
+            raise DataValidationError(
+                f"Invalid customer: {field_name} must be at most {limit} characters"
+            )
 
 
 class Customer(db.Model):
@@ -101,27 +134,26 @@ class Customer(db.Model):
             DataValidationError: If required fields or values are invalid.
         """
         try:
-            self.first_name = data["first_name"]
-            self.last_name = data["last_name"]
-            self.email = data["email"]
+            values = {
+                field_name: required_text(data, field_name)
+                for field_name in ("first_name", "last_name", "email")
+            }
 
-            for field_name in ("first_name", "last_name", "email"):
-                value = getattr(self, field_name)
+            values["email"] = values["email"].lower()
+            if not EMAIL_PATTERN.fullmatch(values["email"]):
+                raise DataValidationError(
+                    "Invalid customer: email is not a valid email address"
+                )
 
-                if not isinstance(value, str) or not value.strip():
-                    raise DataValidationError(
-                        f"Invalid customer: {field_name} is required"
-                    )
-
-            self.address = data.get("address")
-
-            if self.address is not None and not isinstance(self.address, str):
+            address = data.get("address")
+            if address is not None and not isinstance(address, str):
                 raise DataValidationError(
                     "Invalid customer: address must be a string or None"
                 )
-            self.active = data.get("active", True)
+            values["address"] = (address.strip() or None) if address else None
 
-            if not isinstance(self.active, bool):
+            active = data.get("active", True)
+            if not isinstance(active, bool):
                 raise DataValidationError("Invalid customer: active must be a boolean")
 
         except KeyError as error:
@@ -133,6 +165,13 @@ class Customer(db.Model):
                 "Invalid customer: request body contained bad or no data " + str(error)
             ) from error
 
+        check_lengths(values)
+
+        self.first_name = values["first_name"]
+        self.last_name = values["last_name"]
+        self.email = values["email"]
+        self.address = values["address"]
+        self.active = active
         return self
 
     ##################################################
@@ -153,9 +192,35 @@ class Customer(db.Model):
 
     @classmethod
     def find_by_email(cls, email):
-        """Returns customers matching the given email address."""
+        """Returns customers matching the given email address in any letter case."""
         logger.info("Processing customer query for email %s", email)
-        return cls.query.filter(cls.email == email)
+        return cls.query.filter(func.lower(cls.email) == email.strip().lower())
+
+    @classmethod
+    def email_taken(cls, email, customer_id=None):
+        """Returns True if a customer other than customer_id uses the email."""
+        with db.session.no_autoflush:
+            query = cls.find_by_email(email)
+            if customer_id is not None:
+                query = query.filter(cls.id != customer_id)
+            return query.first() is not None
+
+    @classmethod
+    def find_by_attributes(cls, filters):
+        """Returns customers that match every given attribute.
+
+        Args:
+            filters (dict): attribute names (first_name, last_name, email,
+                active) mapped to the values to match.
+        """
+        logger.info("Processing customer query for %s", filters)
+        query = cls.query
+        for name, value in filters.items():
+            if name == "email":
+                query = query.filter(func.lower(cls.email) == value.strip().lower())
+            else:
+                query = query.filter(getattr(cls, name) == value)
+        return query
 
     @classmethod
     def find_by_first_name(cls, first_name):

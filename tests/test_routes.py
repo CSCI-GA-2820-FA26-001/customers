@@ -312,7 +312,9 @@ class TestCustomerService(TestCase):
         response = self.client.get("/api/customers/99999")
 
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
-        self.assertEqual(response.get_json(), {"error": "Customer not found"})
+        data = response.get_json()
+        self.assertEqual(data["error"], "Not Found")
+        self.assertEqual(data["message"], "Customer with id '99999' was not found.")
 
     def test_update_customer(self):
         """It should update an existing customer."""
@@ -483,3 +485,118 @@ class TestCustomerService(TestCase):
         response = self.client.put("/api/customers/9999/deactivate")
 
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+    def test_query_customers_by_several_filters(self):
+        """It should apply every query filter, not only the first one."""
+        CustomerFactory(first_name="Ada", last_name="Lovelace").create()
+        CustomerFactory(first_name="Ada", last_name="King").create()
+
+        response = self.client.get("/api/customers?first_name=Ada&last_name=King")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.get_json()
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0]["last_name"], "King")
+
+        response = self.client.get("/api/customers?first_name=Ada&last_name=Nobody")
+        self.assertEqual(response.get_json(), [])
+
+    def test_query_customers_by_email_ignores_case(self):
+        """It should find a customer by email in any letter case."""
+        CustomerFactory(email="ada@example.com").create()
+
+        response = self.client.get("/api/customers?email=ADA@Example.com")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.get_json()
+        self.assertEqual(len(data), 1)
+        self.assertEqual(data[0]["email"], "ada@example.com")
+
+    def test_create_customer_invalid_email(self):
+        """It should reject a new customer with a malformed email."""
+        for email in ("acme..gmail.com", "acme@..gmail.com", "a@b", "abc"):
+            with self.subTest(email=email):
+                payload = {"first_name": "Ada", "last_name": "Lee", "email": email}
+                response = self.client.post("/api/customers", json=payload)
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("email", response.get_json()["message"])
+        self.assertEqual(Customer.query.count(), 0)
+
+    def test_update_customer_invalid_email(self):
+        """It should reject an update with a malformed email and keep the old one."""
+        customer = CustomerFactory(email="ada@example.com")
+        customer.create()
+        payload = {"first_name": "Ada", "last_name": "Lee", "email": "ada@..example.com"}
+
+        response = self.client.put(f"/api/customers/{customer.id}", json=payload)
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Customer.find(customer.id).email, "ada@example.com")
+
+    def test_create_customer_trims_fields(self):
+        """It should store trimmed names and a lowercase email."""
+        payload = {
+            "first_name": "  Ada ",
+            "last_name": " Lee ",
+            "email": " ADA@Example.com ",
+            "address": "   ",
+        }
+        response = self.client.post("/api/customers", json=payload)
+
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        data = response.get_json()
+        self.assertEqual(data["first_name"], "Ada")
+        self.assertEqual(data["last_name"], "Lee")
+        self.assertEqual(data["email"], "ada@example.com")
+        self.assertIsNone(data["address"])
+
+    def test_read_customer_not_found_body(self):
+        """It should describe a missing customer with the shared error body."""
+        response = self.client.get("/api/customers/0")
+
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        data = response.get_json()
+        self.assertEqual(data["status"], status.HTTP_404_NOT_FOUND)
+        self.assertEqual(data["error"], "Not Found")
+        self.assertIn("was not found", data["message"])
+
+    def test_query_active_message(self):
+        """It should explain that the active filter takes true or false."""
+        response = self.client.get("/api/customers?active=maybe")
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("true or false", response.get_json()["errors"]["active"])
+
+    def test_create_customer_duplicate_email(self):
+        """It should reject a new customer whose email is already used."""
+        CustomerFactory(email="ada@example.com").create()
+        for email in ("ada@example.com", " ADA@Example.com "):
+            with self.subTest(email=email):
+                payload = {"first_name": "Ada", "last_name": "Lee", "email": email}
+                response = self.client.post("/api/customers", json=payload)
+                self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+                data = response.get_json()
+                self.assertEqual(data["error"], "Conflict")
+                self.assertIn("already exists", data["message"])
+        self.assertEqual(Customer.query.count(), 1)
+
+    def test_update_customer_duplicate_email(self):
+        """It should reject an update to an email another customer uses."""
+        CustomerFactory(email="ada@example.com").create()
+        grace = CustomerFactory(email="grace@example.com")
+        grace.create()
+        payload = {"first_name": "Grace", "last_name": "Hopper", "email": "ADA@example.com"}
+
+        response = self.client.put(f"/api/customers/{grace.id}", json=payload)
+
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(Customer.find(grace.id).email, "grace@example.com")
+
+    def test_update_customer_keeps_own_email(self):
+        """It should allow an update that keeps the customer's own email."""
+        customer = CustomerFactory(email="ada@example.com")
+        customer.create()
+        payload = {"first_name": "Augusta", "last_name": "King", "email": "ada@example.com"}
+
+        response = self.client.put(f"/api/customers/{customer.id}", json=payload)
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.get_json()["first_name"], "Augusta")

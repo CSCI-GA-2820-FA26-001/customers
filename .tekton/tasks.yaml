@@ -66,6 +66,7 @@ spec:
           --disable-warnings
 
 ---
+
 apiVersion: tekton.dev/v1
 kind: Task
 metadata:
